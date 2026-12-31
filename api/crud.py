@@ -13,6 +13,17 @@ def create_dom_file(db: Session, title: str, url: str, month: int, year: int):
     db.refresh(dom_file)
     return dom_file
 
+def add_dom_files(db: Session, documents, month: int, year: int):
+    db.add_all([
+        models.DomFile(
+            title=document["title"],
+            url=document["url"],
+            publication_month=month,
+            publication_year=year,
+        )
+        for document in documents
+    ])
+
 def get_dom_files(db: Session, month: int = None, year: int = None):
     query = db.query(models.DomFile)
     if month:

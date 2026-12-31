@@ -1,64 +1,66 @@
-from automation.driver_manager import DriverManager
-from automation.dom_scraper import DomScraper
-from automation.pdf_handler import PDFHandler
-from api.database import SessionLocal, engine
-from api import crud
-from automation.utils import get_previous_month_info
+import argparse
+import sys
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
-def run():
+
+def parse_period(argv):
+    parser = argparse.ArgumentParser(description="Registrar publicações do Diário Oficial de Natal.")
+    parser.add_argument("--month", type=int, choices=range(1, 13), metavar="MÊS")
+    parser.add_argument("--year", type=int, metavar="ANO")
+    args = parser.parse_args(argv)
+    if (args.month is None) != (args.year is None):
+        parser.error("--month e --year devem ser informados juntos")
+    if args.year is None:
+        today = datetime.now(ZoneInfo("America/Fortaleza")).date()
+        previous_month = today.replace(day=1) - timedelta(days=1)
+        return previous_month.month, previous_month.year
     try:
-        print("Iniciando automação do Diário Oficial de Natal")
-        print("=" * 50)
-        
-        manager = DriverManager()
-        driver = manager.setup_driver()
-        scraper = DomScraper(driver)
-        handler = PDFHandler(driver, manager.download_dir)
+        date(args.year, args.month, 1)
+    except ValueError:
+        parser.error("--year deve estar entre 1 e 9999")
+    return args.month, args.year
 
-        scraper.access_dom_site()
-        month_info = get_previous_month_info()
-        scraper.select_month_year(month_info)
-        scraper.select_records_length(100)
-        pdfs = scraper.collect_pdfs(month_info)
 
-        downloaded_files = []
-        for i, pdf in enumerate(pdfs):
-            path = handler.download_pdf(pdf, i)
-            if path:
-                downloaded_files.append({'path': path, 'title': pdf['title']})
+def discover(month, year):
+    from automation.dom_scraper import DomScraper
+    from automation.driver_manager import DriverManager
 
-        print(f"Total de arquivos baixados: {len(downloaded_files)}\n")
-
-        db = SessionLocal()
-        uploaded_urls = []
-        for pdf in downloaded_files:
-            url = handler.upload_pdf(pdf['path'])
-            if url:
-                crud.create_dom_file(db, title=pdf['title'], url=url,
-                                    month=month_info['month'], year=month_info['year'])
-                uploaded_urls.append(url)
-
-        db.close()
+    driver = DriverManager(download_dir=None).setup_driver()
+    try:
+        driver.set_page_load_timeout(30)
+        return DomScraper(driver).collect(month, year)
+    finally:
         driver.quit()
-        
-        print("\n" + "=" * 50)
-        print("Automação concluída com sucesso!")
-        print("=" * 50)
-        print(f"Arquivos baixados: {len(downloaded_files)}")
-        print(f"Uploads realizados: {len(uploaded_urls)}")
-            
-        if uploaded_urls:
-            print("\nURLs DOS UPLOADS:")
-            for i, url in enumerate(uploaded_urls, 1):
-                print(f"{i:2d}. {url}")
 
-    except Exception as e:
-        print(f"Erro na automação: {e}")
 
-from sqlalchemy import text
+def persist(documents, month, year):
+    from api.crud import add_dom_files
+    from api.database import SessionLocal
 
-def main():
-    run()
+    with SessionLocal.begin() as db:
+        add_dom_files(db, documents, month, year)
+
+
+def main(argv=None):
+    month, year = parse_period(argv)
+    print(f"Período solicitado: {month:02d}/{year}")
+    try:
+        documents = discover(month, year)
+    except Exception as error:
+        print(f"Falha na coleta: {error}", file=sys.stderr)
+        return 1
+
+    if documents:
+        try:
+            persist(documents, month, year)
+        except Exception as error:
+            print(f"Falha ao registrar publicações ({type(error).__name__}).", file=sys.stderr)
+            return 1
+
+    print(f"Publicações descobertas e registradas: {len(documents)}")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

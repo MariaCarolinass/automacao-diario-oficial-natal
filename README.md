@@ -1,6 +1,6 @@
 # Automação Diário Oficial de Natal
 
-Automação para coleta, processamento e monitoramento do Diário Oficial de Natal (RN), transformando publicações em dados estruturados para análise, busca e geração de alertas.
+Automação para registrar publicações do Diário Oficial de Natal (RN) e consultar seus metadados pela API. A evolução para extração de texto, busca e avaliação está no [backlog](docs/implementation-status.md).
 
 ## Estrutura do Projeto
 
@@ -18,7 +18,7 @@ Automação para coleta, processamento e monitoramento do Diário Oficial de Nat
 │   ├── __init__.py
 │   ├── dom_scraper.py        # Carregar site e selecionar informações de PDFs
 │   ├── driver_manager.py     # Configuração Selenium/Firefox
-│   ├── pdf_handler.py        # Funções de download e updload de PDFs
+│   ├── pdf_handler.py        # Utilitário legado de download de PDFs
 │   └── utils.py              # Utilitários
 ├── config/
 │   └── settings.py      # Configurações do projeto
@@ -33,14 +33,11 @@ Automação para coleta, processamento e monitoramento do Diário Oficial de Nat
 ## Funcionalidades
 
 1. **Automação DOM**
-   - Seleciona mês e ano do DOM de Natal.
-   - Coleta links de PDFs.
-   - Faz download dos PDFs para um diretório local.
-   - Envia os arquivos para serviços de upload (ex.: 0x0.st).
-   - Salva informações dos PDFs (título, URL, mês, ano, data de upload) no banco PostgreSQL.
+   - Seleciona mês e ano do DOM de Natal e percorre as páginas de resultados.
+   - Registra título, URL oficial, mês e ano em PostgreSQL, sem transferir os PDFs. A coluna legada `uploaded_at` indica a data de registro para essas linhas.
 
 2. **API FastAPI**
-   - Rota principal `/` retorna mensagem de status.
+   - Rota principal `/` lista os registros disponíveis.
    - Rota `/files/` permite:
      - Listar todos os arquivos.
      - Filtrar por **mês** e **ano**.
@@ -82,9 +79,20 @@ uvicorn api.main:app --reload
 Acesse no navegador: `http://localhost:8000/`
 
 ### 2. Rodando a automação
+
+Inicie a API pelo menos uma vez com o PostgreSQL disponível para criar a tabela usada pela coleta. Use um banco local e configure `DATABASE_URL` com o host acessível de onde o comando roda.
+
 ```bash
-python -m scripts.run
+python -m scripts.run --month 7 --year 2025
 ```
+
+Informe os dois parâmetros juntos ou execute `python -m scripts.run` para usar o mês anterior no fuso de Natal. A execução retorna código 1 em falha de coleta ou persistência e código 2 para argumentos inválidos. Uma página explicitamente vazia encerra com zero registros. A CLI elimina links repetidos dentro de uma execução. Reexecuções ainda podem inserir duplicatas no banco.
+
+Os seletores e a paginação foram exercitados em uma fixture local. A validação no portal oficial segue pendente após HTTP 403 durante a sondagem da DOM-01. Consulte as condições de acesso antes de rodar a coleta.
+
+### Testes locais
+
+Com as dependências, Firefox e Geckodriver instalados, execute `python -m unittest discover -s tests -v`. A suíte usa uma página sintética e pode rodar sem acesso ao portal.
 
 ## Docker
 
@@ -96,7 +104,7 @@ docker-compose --env-file .env up -d
 
 ### 2. Executando o script de automação dentro do container
 ```bash
-docker-compose exec -e PYTHONPATH=/app api python -m scripts.run
+docker-compose exec -e PYTHONPATH=/app api python -m scripts.run --month 7 --year 2025
 ```
 
 ### 3. Acessando a API via container
@@ -110,8 +118,8 @@ docker-compose exec -e PYTHONPATH=/app api python -m scripts.run
 - **FastAPI** – Framework para construir a API REST.
 - **SQLAlchemy** – ORM para integração com PostgreSQL.
 - **PostgreSQL** – Banco de dados relacional para armazenar registros de PDFs.
-- **Selenium + Firefox (Geckodriver)** – Automação do navegador para baixar arquivos do Diário Oficial de Natal.
-- **Requests** – Para fallback de download de PDFs e upload para serviços externos.
+- **Selenium + Firefox (Geckodriver)** – Automação do navegador para coletar metadados do Diário Oficial de Natal.
+- **Requests** – Dependência do utilitário legado de download.
 - **Docker** – Containerização da aplicação para facilitar deploy.
 - **Docker Compose** – Orquestração do serviço API e banco de dados em ambiente local.
 - **python-dotenv** – Gerenciamento de variáveis de ambiente.
@@ -123,5 +131,4 @@ docker-compose exec -e PYTHONPATH=/app api python -m scripts.run
 - Configuração via `.env`
 - Docker + Docker Compose
 - SQLAlchemy ORM
-- Funções de upload modularizadas
 - API com rotas de listagem e exclusão de registros

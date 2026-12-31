@@ -7,7 +7,7 @@ Diagnóstico de 31 de dezembro de 2026 sobre a branch `main`, commit `d3a0517`, 
 | ID | Prioridade | Depende de | Aceite verificável | Status real |
 |---|---|---|---|---|
 | DOM-01 | P0 | — | Código e configuração inventariados, tentativa de inicialização e testes registrada, riscos e decisão inicial documentados, aceite das tarefas seguintes definido. | Concluída para o escopo de diagnóstico. Cobertura do portal segue pendente. |
-| DOM-02 | P0 | 01 | CLI aceita período válido, confirma seleção e percorre páginas. Persiste URL oficial, sem etapa de upload. Fixtures distinguem resultado, vazio e falha, com saída e fechamento de recursos verificados. | Pendente. A coleta legada usa mês anterior e upload temporário. |
+| DOM-02 | P0 | 01 | CLI aceita período válido, confirma seleção e percorre páginas. Persiste URL oficial, sem etapa de upload. Fixtures distinguem resultado, vazio e falha, com saída e fechamento de recursos verificados. | Implementada e validada localmente. Seletores e paginação do portal real aguardam validação. |
 | DOM-03 | P0 | 01 | Migrações preservam dados legados. Mesma edição permanece única sob reexecução e concorrência. PDF válido é promovido ao volume e erro de download é registrado e recuperável. | Pendente. Há tabela legada sem unicidade de negócio e sem migrações. |
 | DOM-04 | P0 | 02, 03 | PDF inválido gera falha identificável. Páginas extraídas ficam rastreáveis, documentos sem texto ficam em `needs_ocr` e segmentos possuem IDs determinísticos. | Pendente. |
 | DOM-05 | P0 | 04 | Elasticsearch e cliente com versões registradas. Mapping com analisador testado e indexação/reindexação comprovadas, incluindo alias, falhas parciais e remoção de segmentos obsoletos. | Pendente. |
@@ -19,7 +19,7 @@ Diagnóstico de 31 de dezembro de 2026 sobre a branch `main`, commit `d3a0517`, 
 | DOM-11 | P1 | 09, 10 | RRF e agrupamento por documento testados com filtros consistentes. Comparação reproduzível com as estratégias individuais. | Pendente. |
 | DOM-12 | P1 | 11 | Relatório traz métricas medidas no teste congelado, latência, análise de erros por consulta e limitações. | Pendente. |
 | DOM-13 | P1 | 07, 12 | Explorer e Search Lab navegáveis, responsivos, com fonte e página, estados de interface e comparação baseada em dados reais. | Pendente. |
-| DOM-14 | P1 | Transversal | Fixtures controladas, lint e testes relevantes em CI, instruções verificadas e release preparado para revisão. | Pendente. Nenhuma suíte ou workflow encontrado no checkout. |
+| DOM-14 | P1 | Transversal | Fixtures controladas, lint e testes relevantes em CI, instruções verificadas e release preparado para revisão. | Pendente. Há uma suíte local da DOM-02. O workflow de CI ainda não existe. |
 | DOM-15 | P2 | 03, 07 | Data Explorer exibe contagens, falhas, período coberto e última atualização a partir de dados reais. | Pendente. |
 | DOM-16 | P2 | 04, 05 | Worker usa fila durável, confirma após persistência/indexação e trata reentrega sem duplicar efeitos. Reconciliação de pendências demonstrada. | Pendente. |
 | DOM-17 | P2 | 16, 07 | Retries limitados, DLQ e logs/métricas permitem diagnosticar recuperação. Carga executada em ambiente próprio com cenário e resultados medidos. | Pendente. |
@@ -45,4 +45,10 @@ Os gates A (MVP técnico), B (portfólio) e C (maturidade) permanecem pendentes.
 
 ## Próximos passos
 
-Prosseguir pela DOM-02 com fixture local para validar período e links oficiais. Buscar confirmação das condições de acesso antes de repetir a checagem do portal. Em DOM-03, ensaiar a migração com uma cópia descartável representativa do legado e validar unicidade, armazenamento e retomada. As etapas de busca e avaliação seguem as dependências do backlog.
+Buscar confirmação das condições de acesso antes de validar os seletores e a paginação em uma amostra do portal. Em DOM-03, ensaiar a migração com uma cópia descartável representativa do legado e validar unicidade, armazenamento e retomada. As etapas de busca e avaliação seguem as dependências do backlog.
+
+## Verificações da DOM-02
+
+- A suíte `python -B -m unittest discover -s tests -v` passou com 11 testes em um contêiner da imagem de diagnóstico, com o checkout montado somente para leitura e `--network none`. A fixture Selenium cobre seleção, paginação, links oficiais, duplicatas no lote, resultado vazio, busca travada, período divergente e página repetida. Os testes da CLI cobrem validação de argumentos, virada de ano, fechamento do navegador e códigos de saída.
+- Em PostgreSQL 15 descartável, a CLI com descoberta substituída por metadados sintéticos inseriu título, período e URL oficial. A tentativa de inserir um lote com título nulo apresentou erro e preservou a contagem inicial, confirmando o rollback.
+- O portal oficial não foi consultado nesta etapa. O contrato dos seletores para vazio e paginação foi verificado apenas na fixture. A garantia de unicidade entre execuções continua na DOM-03.
