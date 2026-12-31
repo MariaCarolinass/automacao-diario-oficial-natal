@@ -34,7 +34,7 @@ Automação para registrar publicações do Diário Oficial de Natal (RN) e cons
 
 1. **Automação DOM**
    - Seleciona mês e ano do DOM de Natal e percorre as páginas de resultados.
-   - Registra título, URL oficial, mês e ano em PostgreSQL, sem transferir os PDFs. A coluna legada `uploaded_at` indica a data de registro para essas linhas.
+   - Registra título, URL oficial, mês e ano em PostgreSQL e baixa PDFs para armazenamento local persistente. A coluna legada `uploaded_at` indica a data de registro para essas linhas.
 
 2. **API FastAPI**
    - Rota principal `/` lista os registros disponíveis.
@@ -73,32 +73,42 @@ DOWNLOAD_DIR=./downloads
 ## Executando Localmente
 
 ### 1. Rodando a API
+
+Com o PostgreSQL disponível, aplique a migração antes de iniciar a API ou a coleta. Para atualizar um banco existente, faça backup e ensaie em uma cópia. A migração preserva os registros legados, inclusive URLs de uploads antigos.
+
 ```bash
+python -m alembic upgrade head
 uvicorn api.main:app --reload
 ```
 Acesse no navegador: `http://localhost:8000/`
 
 ### 2. Rodando a automação
 
-Inicie a API pelo menos uma vez com o PostgreSQL disponível para criar a tabela usada pela coleta. Use um banco local e configure `DATABASE_URL` com o host acessível de onde o comando roda.
+Configure `DATABASE_URL` com o host acessível de onde o comando roda e `DOWNLOAD_DIR` como um diretório persistente e gravável. Use o mesmo diretório entre execuções.
 
 ```bash
 python -m scripts.run --month 7 --year 2025
 ```
 
-Informe os dois parâmetros juntos ou execute `python -m scripts.run` para usar o mês anterior no fuso de Natal. A execução retorna código 1 em falha de coleta ou persistência e código 2 para argumentos inválidos. Uma página explicitamente vazia encerra com zero registros. A CLI elimina links repetidos dentro de uma execução. Reexecuções ainda podem inserir duplicatas no banco.
+Informe os dois parâmetros juntos ou execute `python -m scripts.run` para usar o mês anterior no fuso de Natal. A CLI registra o resultado de cada execução e retorna código 1 em falha de coleta, persistência ou download e código 2 para argumentos inválidos. Uma página explicitamente vazia encerra com zero registros.
+
+A ingestão reutiliza o registro da URL oficial e pula arquivos íntegros já armazenados. Use `--refresh` para revalidar arquivos conhecidos, com requisição condicional quando o portal fornece validadores. Volte a executar o mesmo período para retomar downloads falhos ou ausentes.
 
 Os seletores e a paginação foram exercitados em uma fixture local. A validação no portal oficial segue pendente após HTTP 403 durante a sondagem da DOM-01. Consulte as condições de acesso antes de rodar a coleta.
 
 ### Testes locais
 
-Com as dependências, Firefox e Geckodriver instalados, execute `python -m unittest discover -s tests -v`. A suíte usa uma página sintética e pode rodar sem acesso ao portal.
+Com as dependências, Firefox e Geckodriver instalados, execute `python -m unittest discover -s tests -v`. A suíte usa uma página sintética e respostas HTTP simuladas. Para incluir testes de migração e concorrência, configure `DOM_TEST_DATABASE_URL` com um PostgreSQL descartável que permita criar schemas.
 
 ## Docker
 
 ### 1. Build e Up
 ```bash
 docker-compose --env-file .env build
+docker-compose --env-file .env up -d db
+# Confirme que o banco está pronto antes de aplicar a migração.
+docker-compose exec db pg_isready
+docker-compose run --rm api python -m alembic upgrade head
 docker-compose --env-file .env up -d
 ```
 
@@ -119,7 +129,8 @@ docker-compose exec -e PYTHONPATH=/app api python -m scripts.run --month 7 --yea
 - **SQLAlchemy** – ORM para integração com PostgreSQL.
 - **PostgreSQL** – Banco de dados relacional para armazenar registros de PDFs.
 - **Selenium + Firefox (Geckodriver)** – Automação do navegador para coletar metadados do Diário Oficial de Natal.
-- **Requests** – Dependência do utilitário legado de download.
+- **Requests** – Download HTTP validado dos PDFs oficiais.
+- **Alembic** – Migrações PostgreSQL para instalações novas e bancos legados.
 - **Docker** – Containerização da aplicação para facilitar deploy.
 - **Docker Compose** – Orquestração do serviço API e banco de dados em ambiente local.
 - **python-dotenv** – Gerenciamento de variáveis de ambiente.

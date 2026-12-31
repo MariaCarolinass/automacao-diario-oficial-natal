@@ -1,3 +1,5 @@
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from . import models
 
@@ -13,16 +15,24 @@ def create_dom_file(db: Session, title: str, url: str, month: int, year: int):
     db.refresh(dom_file)
     return dom_file
 
-def add_dom_files(db: Session, documents, month: int, year: int):
-    db.add_all([
-        models.DomFile(
-            title=document["title"],
-            url=document["url"],
-            publication_month=month,
-            publication_year=year,
-        )
-        for document in documents
-    ])
+def register_dom_files(db: Session, documents, month: int, year: int):
+    if not documents:
+        return []
+    entries = [
+        {
+            "title": document["title"],
+            "url": document["url"],
+            "source_url": document["url"],
+            "publication_month": month,
+            "publication_year": year,
+            "status": "discovered",
+        }
+        for document in sorted(documents, key=lambda document: document["url"])
+    ]
+    statement = insert(models.DomFile).on_conflict_do_nothing(index_elements=["source_url"])
+    db.execute(statement, entries)
+    urls = [entry["source_url"] for entry in entries]
+    return db.scalars(select(models.DomFile.id).where(models.DomFile.source_url.in_(urls))).all()
 
 def get_dom_files(db: Session, month: int = None, year: int = None):
     query = db.query(models.DomFile)

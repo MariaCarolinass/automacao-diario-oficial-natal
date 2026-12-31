@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from automation.dom_scraper import CollectionError, DomScraper, PORTAL_URL
 from automation.driver_manager import DriverManager
+from automation.ingestion import IngestionResult
 from scripts import run
 
 
@@ -73,7 +74,8 @@ class CliTests(TestCase):
     def test_default_period_handles_new_year(self):
         with patch.object(run, "datetime") as clock:
             clock.now.return_value = datetime(2026, 1, 1, tzinfo=ZoneInfo("America/Fortaleza"))
-            self.assertEqual(run.parse_period([]), (12, 2025))
+            args = run.parse_arguments([])
+            self.assertEqual((args.month, args.year), (12, 2025))
             clock.now.assert_called_once_with(ZoneInfo("America/Fortaleza"))
 
     def test_invalid_period_is_rejected_before_collecting(self):
@@ -89,43 +91,30 @@ class CliTests(TestCase):
                     run.main(arguments)
                 self.assertEqual(error.exception.code, 2)
 
-    def test_success_persists_official_url(self):
-        documents = [{"title": "Edição", "url": "https://natal.rn.gov.br/edicao.pdf"}]
-        with (
-            patch.object(run, "discover", return_value=documents),
-            patch.object(run, "persist") as persist,
-            redirect_stdout(StringIO()),
-        ):
-            self.assertEqual(run.main(["--month", "7", "--year", "2025"]), 0)
-            persist.assert_called_once_with(documents, 7, 2025)
+    def test_cli_passes_period_and_refresh_and_reports_success(self):
+        result = IngestionResult(1, discovered=1, downloaded=1)
+        with patch.object(run, "ingest", return_value=result) as ingest, redirect_stdout(StringIO()):
+            self.assertEqual(run.main(["--month", "7", "--year", "2025", "--refresh"]), 0)
+            ingest.assert_called_once_with(7, 2025, True)
 
-    def test_empty_result_skips_persistence(self):
-        with (
-            patch.object(run, "discover", return_value=[]),
-            patch.object(run, "persist") as persist,
-            redirect_stdout(StringIO()),
-        ):
-            self.assertEqual(run.main(["--month", "7", "--year", "2025"]), 0)
-            persist.assert_not_called()
-
-    def test_discovery_error_closes_browser_and_skips_persistence(self):
+    def test_discovery_error_closes_browser(self):
         driver = Mock()
         with (
             patch.object(DriverManager, "setup_driver", return_value=driver),
             patch.object(DomScraper, "collect", side_effect=CollectionError("fixture")),
-            patch.object(run, "persist") as persist,
-            redirect_stdout(StringIO()),
-            redirect_stderr(StringIO()),
         ):
-            self.assertEqual(run.main(["--month", "7", "--year", "2025"]), 1)
+            with self.assertRaises(CollectionError):
+                run.discover(7, 2025)
             driver.quit.assert_called_once_with()
-            persist.assert_not_called()
+
+    def test_download_failure_returns_one(self):
+        result = IngestionResult(1, discovered=1, failed=1)
+        with patch.object(run, "ingest", return_value=result), redirect_stdout(StringIO()):
+            self.assertEqual(run.main(["--month", "7", "--year", "2025"]), 1)
 
     def test_failed_persistence_returns_one(self):
-        documents = [{"title": "Edição", "url": "https://natal.rn.gov.br/edicao.pdf"}]
         with (
-            patch.object(run, "discover", return_value=documents),
-            patch.object(run, "persist", side_effect=RuntimeError("banco")),
+            patch.object(run, "ingest", side_effect=RuntimeError("banco")),
             redirect_stdout(StringIO()),
             redirect_stderr(StringIO()),
         ):

@@ -1,8 +1,6 @@
 from fastapi import FastAPI, Depends
 from sqlalchemy.orm import Session
-from . import models, database, crud
-
-models.Base.metadata.create_all(bind=database.engine)
+from . import database, crud
 
 app = FastAPI(title="Diário Oficial de Natal API")
 

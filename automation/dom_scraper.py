@@ -1,13 +1,12 @@
 from time import sleep
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
+from .source import PORTAL_URL, official_pdf_url, official_url
 
-PORTAL_URL = "https://www.natal.rn.gov.br/dom"
-PORTAL_HOSTS = {"www.natal.rn.gov.br", "natal.rn.gov.br"}
 SEARCH_BUTTON = (By.CSS_SELECTOR, "button.btn.btn-primary.m-2[data-attach-loading]")
 ROWS = (By.CSS_SELECTOR, ".lista-documento li")
 EMPTY = (By.CSS_SELECTOR, ".lista-documento .empty, #example .dataTables_empty, #example .dt-empty")
@@ -17,16 +16,6 @@ PAGINATION = (By.CSS_SELECTOR, "#example_paginate, #example_wrapper .dt-paging")
 
 class CollectionError(RuntimeError):
     pass
-
-
-def official_url(value):
-    try:
-        url = urlsplit(value)
-    except ValueError:
-        return None
-    if url.scheme != "https" or url.netloc.lower() not in PORTAL_HOSTS:
-        return None
-    return urlunsplit(("https", url.netloc.lower(), url.path, url.query, ""))
 
 
 class DomScraper:
@@ -46,8 +35,8 @@ class DomScraper:
             if not row.is_displayed():
                 continue
             for anchor in row.find_elements(By.CSS_SELECTOR, "a[href]"):
-                url = official_url(anchor.get_property("href") or "")
-                if url and urlsplit(url).path.lower().endswith(".pdf"):
+                url = official_pdf_url(anchor.get_property("href") or "")
+                if url:
                     filename = urlsplit(url).path.rsplit("/", 1)[-1]
                     title = anchor.text.strip() or row.text.strip() or filename
                     documents.append({"title": title, "url": url})

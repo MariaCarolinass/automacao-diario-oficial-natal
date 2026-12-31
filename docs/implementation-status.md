@@ -8,7 +8,7 @@ Diagnóstico de 31 de dezembro de 2026 sobre a branch `main`, commit `d3a0517`, 
 |---|---|---|---|---|
 | DOM-01 | P0 | — | Código e configuração inventariados, tentativa de inicialização e testes registrada, riscos e decisão inicial documentados, aceite das tarefas seguintes definido. | Concluída para o escopo de diagnóstico. Cobertura do portal segue pendente. |
 | DOM-02 | P0 | 01 | CLI aceita período válido, confirma seleção e percorre páginas. Persiste URL oficial, sem etapa de upload. Fixtures distinguem resultado, vazio e falha, com saída e fechamento de recursos verificados. | Implementada e validada localmente. Seletores e paginação do portal real aguardam validação. |
-| DOM-03 | P0 | 01 | Migrações preservam dados legados. Mesma edição permanece única sob reexecução e concorrência. PDF válido é promovido ao volume e erro de download é registrado e recuperável. | Pendente. Há tabela legada sem unicidade de negócio e sem migrações. |
+| DOM-03 | P0 | 01 | Migrações preservam dados legados. Mesma edição permanece única sob reexecução e concorrência. PDF válido é promovido ao volume e erro de download é registrado e recuperável. | Implementada e validada localmente. Transferências do portal real aguardam validação. |
 | DOM-04 | P0 | 02, 03 | PDF inválido gera falha identificável. Páginas extraídas ficam rastreáveis, documentos sem texto ficam em `needs_ocr` e segmentos possuem IDs determinísticos. | Pendente. |
 | DOM-05 | P0 | 04 | Elasticsearch e cliente com versões registradas. Mapping com analisador testado e indexação/reindexação comprovadas, incluindo alias, falhas parciais e remoção de segmentos obsoletos. | Pendente. |
 | DOM-06 | P0 | 05 | Baseline explícito e BM25 recuperam e ranqueiam documentos rastreáveis, com página, fonte e exemplos reproduzíveis. | Pendente. |
@@ -45,10 +45,17 @@ Os gates A (MVP técnico), B (portfólio) e C (maturidade) permanecem pendentes.
 
 ## Próximos passos
 
-Buscar confirmação das condições de acesso antes de validar os seletores e a paginação em uma amostra do portal. Em DOM-03, ensaiar a migração com uma cópia descartável representativa do legado e validar unicidade, armazenamento e retomada. As etapas de busca e avaliação seguem as dependências do backlog.
+Confirmar as condições de acesso antes de validar seleção, paginação e download com uma amostra do portal. Na DOM-04, extrair texto por página, distinguir falha de PDF sem texto e gerar segmentos determinísticos. As etapas de busca e avaliação seguem as dependências do backlog.
 
 ## Verificações da DOM-02
 
 - A suíte `python -B -m unittest discover -s tests -v` passou com 11 testes em um contêiner da imagem de diagnóstico, com o checkout montado somente para leitura e `--network none`. A fixture Selenium cobre seleção, paginação, links oficiais, duplicatas no lote, resultado vazio, busca travada, período divergente e página repetida. Os testes da CLI cobrem validação de argumentos, virada de ano, fechamento do navegador e códigos de saída.
 - Em PostgreSQL 15 descartável, a CLI com descoberta substituída por metadados sintéticos inseriu título, período e URL oficial. A tentativa de inserir um lote com título nulo apresentou erro e preservou a contagem inicial, confirmando o rollback.
 - O portal oficial não foi consultado nesta etapa. O contrato dos seletores para vazio e paginação foi verificado apenas na fixture. A garantia de unicidade entre execuções continua na DOM-03.
+
+## Verificações da DOM-03
+
+- A imagem `dom03-diagnostic:local` foi construída com `rtk proxy docker build -t dom03-diagnostic:local .`.
+- A suíte `python -B -m unittest discover -s tests -v` passou com 21 testes em Docker, com Firefox, respostas HTTP simuladas e PostgreSQL 15 em `tmpfs`, sem saída para o portal. Exercitou migração de legado, unicidade sob concorrência, persistência do histórico, PDFs inválidos, limites, reexecução, refresh condicional e bloqueio de origem externa. `python -m pip check` confirmou a consistência das dependências instaladas.
+- `python -B -m alembic upgrade head` aplicou a migração a um banco vazio. `python -B -m alembic check` confirmou a correspondência entre esquema e modelos.
+- O ensaio usou registros legados sintéticos. Nenhum banco persistente foi migrado, nenhum PDF real foi baixado e nenhum upload foi feito.
