@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from api.crud import register_dom_files
+from api.crud import register_dom_files, reset_extraction
 from api.models import DomFile, IngestionRun
 from automation.pdf_handler import DownloadError, PortalUnavailable
 
@@ -92,6 +92,8 @@ class Ingestion:
         document.last_error = None
         if stored is None:
             return "skipped", None
+        if document.sha256 is not None and document.sha256 != stored.sha256:
+            reset_extraction(db, document)
         document.storage_key = stored.key
         document.sha256 = stored.sha256
         document.file_size_bytes = stored.size

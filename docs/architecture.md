@@ -1,5 +1,15 @@
 # Arquitetura do DOM Explorer
 
+## Estado após DOM-04
+
+A extração pode ser executada sem consultar o portal com `python -m scripts.process --month 7 --year 2025`. Ela reutiliza o volume e o cadastro da ingestão. O extrator confere tamanho e SHA-256 do arquivo registrado, lê as páginas com pypdf e preserva a numeração de origem a partir de 1. A escolha do [pypdf 7.4.2](https://pypi.org/project/pypdf/7.4.2/) mantém a extração em Python, com suporte declarado a Python 3.11 e licença BSD-3-Clause.
+
+`document_pages` guarda texto Unicode normalizado por página e estado `extracted` ou `needs_ocr`. `document_chunks` guarda segmentos dentro de uma única página. Páginas longas usam janelas de até 350 unidades separadas por espaço, com sobreposição de 40. O ID combina documento, hash do PDF, versão de processamento, página e posição do segmento. A fonte oficial pode ser recuperada pelo ID do documento.
+
+O estado de extração é independente do estado de download. PDF inválido, armazenamento indisponível, divergência de checksum e documento criptografado são falhas registradas em `extraction_error`. Um PDF sem páginas de texto fica em `needs_ocr`. Em um PDF misto, as páginas com texto ficam disponíveis para busca futura e as páginas vazias preservam sua marcação. A implementação limita o arquivo a 50 MiB e rejeita documentos acima de 1.000 páginas, 200 mil caracteres extraídos por página ou 5 milhões por documento. A extração roda como CLI local e a cobertura do corpus real permanece desconhecida.
+
+Páginas e segmentos são gravados em uma transação por documento. Uma nova versão do PDF invalida os derivados antigos na transação que atualiza o registro. Reexecutar o processamento preserva a identidade dos segmentos e pula resultados da versão atual. A indexação desses segmentos fica na DOM-05.
+
 ## Estado após DOM-03
 
 O PostgreSQL adota a tabela `dom_files` existente via Alembic. A URL oficial confirmada é a identidade de negócio desta fase, com restrição única em `source_url`. A descoberta registra metadados primeiro e reutiliza a linha em novos lotes. Se o legado já contém uma URL oficial repetida, a migração escolhe a linha de menor ID para representá-la e preserva todas as demais linhas e suas URLs. Links de uploads externos continuam legados. Nenhum identificador de edição confirmado está disponível no scraper.

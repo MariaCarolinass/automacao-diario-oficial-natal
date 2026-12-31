@@ -1,6 +1,6 @@
 # Automação Diário Oficial de Natal
 
-Automação para registrar publicações do Diário Oficial de Natal (RN) e consultar seus metadados pela API. A evolução para extração de texto, busca e avaliação está no [backlog](docs/implementation-status.md).
+Automação para registrar publicações do Diário Oficial de Natal (RN), extrair texto por página e consultar metadados pela API. A evolução para busca e avaliação está no [backlog](docs/implementation-status.md).
 
 ## Estrutura do Projeto
 
@@ -13,7 +13,8 @@ Automação para registrar publicações do Diário Oficial de Natal (RN) e cons
 │   ├── database.py      # Conexão com PostgreSQL
 │   └── crud.py          # Funções CRUD (inserção, consulta, deleção)
 ├── scripts/
-│   └── run.py           # Script de automação e coleta de PDFs
+│   ├── run.py           # Coleta e download
+│   └── process.py       # Extração e segmentação de PDFs armazenados
 ├── automation/
 │   ├── __init__.py
 │   ├── dom_scraper.py        # Carregar site e selecionar informações de PDFs
@@ -22,7 +23,9 @@ Automação para registrar publicações do Diário Oficial de Natal (RN) e cons
 │   └── utils.py              # Utilitários
 ├── config/
 │   └── settings.py      # Configurações do projeto
-├── downloads/           # Diretório para downloads temporários
+├── processing/          # Extração por página e geração de segmentos
+├── migrations/          # Migrações do banco
+├── downloads/           # Armazenamento local dos PDFs
 ├── screenshot/          # Imagens de captura de tela
 ├── Dockerfile
 ├── docker-compose.yml
@@ -36,15 +39,19 @@ Automação para registrar publicações do Diário Oficial de Natal (RN) e cons
    - Seleciona mês e ano do DOM de Natal e percorre as páginas de resultados.
    - Registra título, URL oficial, mês e ano em PostgreSQL e baixa PDFs para armazenamento local persistente. A coluna legada `uploaded_at` indica a data de registro para essas linhas.
 
-2. **API FastAPI**
+2. **Processamento local**
+   - Extrai texto de PDFs já armazenados, mantém a numeração original das páginas e grava segmentos rastreáveis em PostgreSQL.
+   - Marca páginas sem texto como `needs_ocr` e registra falhas de leitura separadamente.
+
+3. **API FastAPI**
    - Rota principal `/` lista os registros disponíveis.
    - Rota `/files/` permite:
      - Listar todos os arquivos.
      - Filtrar por **mês** e **ano**.
    - Rota `DELETE /files/` para remover registros do banco por mês/ano.
 
-3. **Banco de Dados PostgreSQL**
-   - Armazena registros dos PDFs coletados.
+4. **Banco de Dados PostgreSQL**
+   - Armazena registros de ingestão, páginas e segmentos dos PDFs coletados.
    - Configurável via `.env`.
 
 ## Configuração
@@ -96,6 +103,14 @@ A ingestão reutiliza o registro da URL oficial e pula arquivos íntegros já ar
 
 Os seletores e a paginação foram exercitados em uma fixture local. A validação no portal oficial segue pendente após HTTP 403 durante a sondagem da DOM-01. Consulte as condições de acesso antes de rodar a coleta.
 
+### 3. Processando os PDFs armazenados
+
+```bash
+python -m scripts.process --month 7 --year 2025
+```
+
+Use o mesmo banco e `DOWNLOAD_DIR` da coleta, com a migração aplicada. O comando lê apenas os arquivos locais e pode ser repetido sem recriar segmentos já atualizados. Páginas sem texto ficam registradas para OCR futuro, inclusive em documentos que também têm páginas com texto. O código de saída 1 indica falha. Em Docker, execute o mesmo comando com `docker-compose exec api`.
+
 ### Testes locais
 
 Com as dependências, Firefox e Geckodriver instalados, execute `python -m unittest discover -s tests -v`. A suíte usa uma página sintética e respostas HTTP simuladas. Para incluir testes de migração e concorrência, configure `DOM_TEST_DATABASE_URL` com um PostgreSQL descartável que permita criar schemas.
@@ -131,6 +146,7 @@ docker-compose exec -e PYTHONPATH=/app api python -m scripts.run --month 7 --yea
 - **Selenium + Firefox (Geckodriver)** – Automação do navegador para coletar metadados do Diário Oficial de Natal.
 - **Requests** – Download HTTP validado dos PDFs oficiais.
 - **Alembic** – Migrações PostgreSQL para instalações novas e bancos legados.
+- **pypdf** – Extração de texto por página.
 - **Docker** – Containerização da aplicação para facilitar deploy.
 - **Docker Compose** – Orquestração do serviço API e banco de dados em ambiente local.
 - **python-dotenv** – Gerenciamento de variáveis de ambiente.

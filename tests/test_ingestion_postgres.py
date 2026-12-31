@@ -1,10 +1,12 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest import TestCase, skipUnless
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from alembic import command
@@ -13,9 +15,12 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from api.models import DomFile, IngestionRun
+from api.models import DocumentChunk, DocumentPage, DomFile, IngestionRun
 from automation.ingestion import Ingestion
 from automation.pdf_handler import PDFHandler
+from pdf_fixtures import make_pdf
+from processing.pipeline import process_period
+from scripts.process import main as process_cli
 from test_pdf_storage import PDF, URL, response
 
 
@@ -45,11 +50,11 @@ class PostgresIngestionTests(TestCase):
             connection.execute(DropSchema(self.schema, cascade=True))
         self.admin.dispose()
 
-    def migrate(self):
+    def migrate(self, revision="head"):
         with self.engine.connect() as connection:
             config = Config("alembic.ini")
             config.attributes["connection"] = connection
-            command.upgrade(config, "head")
+            command.upgrade(config, revision)
 
     def discover(self, month, year):
         return [{"title": "Edição de teste", "url": URL}]
@@ -155,3 +160,75 @@ class PostgresIngestionTests(TestCase):
         self.assertEqual(self.session.get.call_count, 1)
         with self.sessions() as db:
             self.assertEqual(sorted(db.scalars(select(DomFile.status))), ["discovered", "failed"])
+
+    def test_processing_cli_adopts_stored_pdf_and_preserves_chunk_identity(self):
+        self.migrate("0001_document_storage")
+        with self.engine.begin() as connection:
+            connection.execute(
+                text("""INSERT INTO dom_files
+                    (title, url, publication_month, publication_year, source_url, status)
+                    VALUES ('antes da migração', :url, 7, 2025, :url, 'discovered')"""),
+                {"url": URL},
+            )
+        self.migrate()
+        self.session.get.return_value = response(
+            make_pdf("Ação e licitação", None, "Página três"),
+            **{"Content-Type": "application/pdf"},
+        )
+        self.ingestion.execute(self.discover, 7, 2025)
+        with (
+            patch("api.database.SessionLocal", self.sessions),
+            patch("config.settings.DOWNLOAD_DIR", self.storage),
+            redirect_stdout(StringIO()),
+        ):
+            self.assertEqual(process_cli(["--month", "7", "--year", "2025"]), 0)
+        with self.sessions.begin() as db:
+            document = db.scalars(select(DomFile)).one()
+            pages = db.scalars(select(DocumentPage).order_by(DocumentPage.page_number)).all()
+            chunks = db.scalars(select(DocumentChunk).order_by(DocumentChunk.page_number)).all()
+            ids = [chunk.id for chunk in chunks]
+            self.assertEqual((document.id, document.title, document.page_count, document.extraction_status),
+                             (1, "antes da migração", 3, "extracted"))
+            self.assertEqual([(page.page_number, page.extraction_status) for page in pages],
+                             [(1, "extracted"), (2, "needs_ocr"), (3, "extracted")])
+            self.assertEqual([(chunk.page_number, chunk.text) for chunk in chunks],
+                             [(1, "Ação e licitação"), (3, "Página três")])
+        self.assertEqual(process_period(self.sessions, self.storage, 7, 2025).selected, 0)
+        with self.sessions.begin() as db:
+            db.get(DomFile, 1).extraction_version = "previous"
+        self.assertEqual(process_period(self.sessions, self.storage, 7, 2025).extracted, 1)
+        with self.sessions() as db:
+            self.assertEqual(db.scalars(select(DocumentChunk.id).order_by(DocumentChunk.page_number)).all(), ids)
+
+    def test_refresh_invalidates_old_chunks_and_distinguishes_ocr_from_failure(self):
+        self.migrate()
+        self.session.get.side_effect = [
+            response(content, **{"Content-Type": "application/pdf"})
+            for content in (
+                make_pdf("Versão original"),
+                b"%PDF-1.7\nMalformed data\n%%EOF\n",
+                make_pdf(None),
+            )
+        ]
+        self.ingestion.execute(self.discover, 7, 2025)
+        self.assertEqual(process_period(self.sessions, self.storage, 7, 2025).extracted, 1)
+
+        self.ingestion.execute(self.discover, 7, 2025, refresh=True)
+        with self.sessions() as db:
+            document = db.scalars(select(DomFile)).one()
+            self.assertEqual((document.extraction_status, document.page_count), ("pending", None))
+            self.assertEqual(db.scalars(select(DocumentChunk)).all(), [])
+        self.assertEqual(process_period(self.sessions, self.storage, 7, 2025).failed, 1)
+        with self.sessions() as db:
+            document = db.scalars(select(DomFile)).one()
+            self.assertEqual((document.extraction_status, document.extraction_error), ("failed", "invalid_pdf"))
+            self.assertEqual(db.scalars(select(DocumentPage)).all(), [])
+
+        self.ingestion.execute(self.discover, 7, 2025, refresh=True)
+        self.assertEqual(process_period(self.sessions, self.storage, 7, 2025).needs_ocr, 1)
+        with self.sessions() as db:
+            document = db.scalars(select(DomFile)).one()
+            page = db.scalars(select(DocumentPage)).one()
+            self.assertEqual((document.extraction_status, document.extraction_error), ("needs_ocr", None))
+            self.assertEqual((page.page_number, page.text, page.extraction_status), (1, "", "needs_ocr"))
+            self.assertEqual(db.scalars(select(DocumentChunk)).all(), [])

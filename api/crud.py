@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from . import models
@@ -33,6 +33,16 @@ def register_dom_files(db: Session, documents, month: int, year: int):
     db.execute(statement, entries)
     urls = [entry["source_url"] for entry in entries]
     return db.scalars(select(models.DomFile.id).where(models.DomFile.source_url.in_(urls))).all()
+
+
+def reset_extraction(db: Session, document: models.DomFile):
+    db.execute(delete(models.DocumentPage).where(models.DocumentPage.document_id == document.id))
+    document.extraction_status = "pending"
+    document.extraction_error = None
+    document.extraction_version = None
+    document.extracted_at = None
+    document.page_count = None
+
 
 def get_dom_files(db: Session, month: int = None, year: int = None):
     query = db.query(models.DomFile)
