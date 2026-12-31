@@ -4,22 +4,23 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 
-def parse_period(argv):
-    parser = argparse.ArgumentParser(description="Registrar publicações do Diário Oficial de Natal.")
+def parse_arguments(argv):
+    parser = argparse.ArgumentParser(description="Registrar e baixar publicações do Diário Oficial de Natal.")
     parser.add_argument("--month", type=int, choices=range(1, 13), metavar="MÊS")
     parser.add_argument("--year", type=int, metavar="ANO")
+    parser.add_argument("--refresh", action="store_true", help="Revalidar PDFs já armazenados.")
     args = parser.parse_args(argv)
     if (args.month is None) != (args.year is None):
         parser.error("--month e --year devem ser informados juntos")
     if args.year is None:
         today = datetime.now(ZoneInfo("America/Fortaleza")).date()
         previous_month = today.replace(day=1) - timedelta(days=1)
-        return previous_month.month, previous_month.year
+        args.month, args.year = previous_month.month, previous_month.year
     try:
         date(args.year, args.month, 1)
     except ValueError:
         parser.error("--year deve estar entre 1 e 9999")
-    return args.month, args.year
+    return args
 
 
 def discover(month, year):
@@ -34,32 +35,36 @@ def discover(month, year):
         driver.quit()
 
 
-def persist(documents, month, year):
-    from api.crud import add_dom_files
-    from api.database import SessionLocal
+def ingest(month, year, refresh):
+    import requests
 
-    with SessionLocal.begin() as db:
-        add_dom_files(db, documents, month, year)
+    from api.database import SessionLocal
+    from automation.ingestion import Ingestion
+    from automation.pdf_handler import PDFHandler
+    from config.settings import DOWNLOAD_DIR
+
+    with requests.Session() as session:
+        return Ingestion(SessionLocal, PDFHandler(session, DOWNLOAD_DIR)).execute(
+            discover, month, year, refresh
+        )
 
 
 def main(argv=None):
-    month, year = parse_period(argv)
-    print(f"Período solicitado: {month:02d}/{year}")
+    args = parse_arguments(argv)
+    print(f"Período solicitado: {args.month:02d}/{args.year}")
     try:
-        documents = discover(month, year)
+        result = ingest(args.month, args.year, args.refresh)
     except Exception as error:
-        print(f"Falha na coleta: {error}", file=sys.stderr)
+        print(f"Falha ao registrar a execução ({type(error).__name__}).", file=sys.stderr)
         return 1
 
-    if documents:
-        try:
-            persist(documents, month, year)
-        except Exception as error:
-            print(f"Falha ao registrar publicações ({type(error).__name__}).", file=sys.stderr)
-            return 1
-
-    print(f"Publicações descobertas e registradas: {len(documents)}")
-    return 0
+    print(
+        f"Execução {result.run_id} | descobertos: {result.discovered} | "
+        f"baixados: {result.downloaded} | ignorados: {result.skipped} | falhas: {result.failed}"
+    )
+    if result.error:
+        print(result.error, file=sys.stderr)
+    return int(bool(result.error or result.failed))
 
 
 if __name__ == "__main__":

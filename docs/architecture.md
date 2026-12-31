@@ -1,5 +1,15 @@
 # Arquitetura do DOM Explorer
 
+## Estado após DOM-03
+
+O PostgreSQL adota a tabela `dom_files` existente via Alembic. A URL oficial confirmada é a identidade de negócio desta fase, com restrição única em `source_url`. A descoberta registra metadados primeiro e reutiliza a linha em novos lotes. Se o legado já contém uma URL oficial repetida, a migração escolhe a linha de menor ID para representá-la e preserva todas as demais linhas e suas URLs. Links de uploads externos continuam legados. Nenhum identificador de edição confirmado está disponível no scraper.
+
+A ingestão usa uma transação com bloqueio por documento durante o download para impedir que dois processos baixem a mesma edição na primeira coleta. O volume de `DOWNLOAD_DIR` recebe arquivos identificados por ID e SHA-256. O download limita tamanho e tempo, valida origem a cada salto e confere tipo, assinatura, tamanho e marcador final de PDF. Depois de escrever e sincronizar um temporário no mesmo diretório, promove o arquivo atomicamente e grava a chave, hash, tamanho e data de coleta no banco. A validação estrutural e a extração de páginas ficam na DOM-04.
+
+Os estados de documento desta fase são `legacy`, `discovered`, `downloaded` e `failed`. Uma nova execução verifica o tamanho e o hash dos arquivos existentes, recupera ausentes e tenta novamente falhas. Com `--refresh`, envia validadores HTTP quando disponíveis. A execução registra contadores, status e erro resumido em `ingestion_runs`. A checagem do portal real continua pendente. O cliente espaça requisições e interrompe o lote quando recebe 403, 429 ou 503.
+
+Uma interrupção abrupta pode deixar uma execução histórica com status `running` e um temporário ou arquivo promovido sem referência. Uma nova execução retoma pelo estado do documento e reaproveita a mesma chave quando o conteúdo coincide. Histórico antigo de arquivos e sobras permanecem no volume até uma política explícita de retenção.
+
 ## Estado após DOM-02
 
 `python -m scripts.run` → Selenium/Firefox → resultados paginados → URL oficial e metadados → PostgreSQL → FastAPI.
@@ -63,7 +73,7 @@ Usar IDs determinísticos nos segmentos, registrar páginas e versões e promove
 2. Reaproveitar `DomScraper` para validar atualização do período, distinguir vazio de falha, avançar páginas e retornar título, período e link oficial absoluto de origem validada. Usar Selenium para o adaptador atual e decidir sobre acesso direto somente com uma amostra autorizada ou evidência de acesso permitido.
 3. Parar no registro de metadados e da URL oficial pela coluna `url` atual enquanto o contrato legado estiver em uso. Retirar a chamada de upload e de download da CLI nesta etapa. Encerrar recursos em caso de falha e emitir resumo com código de saída coerente. Cobrir com fixture local contendo período, vazio, erro e múltiplas páginas. A garantia de unicidade concorrente pertence à DOM-03.
 
-### DOM-03 — Identidade, estados e armazenamento
+### DOM-03 — Identidade, estados e armazenamento (proposta inicial)
 
 1. Introduzir migrações aditivas para `dom_files` e o histórico de execuções. Preservar IDs, registros e contratos de leitura legados. Manter URLs antigas no campo legado e preencher a origem apenas quando confirmada. Antes de impor unicidade, diagnosticar colisões de URLs oficiais já conhecidas e resolver com evidência e sem apagar linhas.
 2. Aplicar upsert transacional com restrição única sobre identidade confirmada, preferindo ID estável da edição quando disponível e URL oficial normalizada nos demais casos. Definir como reconciliar a descoberta posterior de um ID para uma URL já conhecida. Preservar parâmetros oficiais que carregam identidade. Guardar SHA-256, tamanho, chave de armazenamento e estado; o hash detecta alteração de conteúdo sem fundir edições diferentes.
