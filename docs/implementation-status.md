@@ -9,7 +9,7 @@ Diagnóstico de 31 de dezembro de 2026 sobre a branch `main`, commit `d3a0517`, 
 | DOM-01 | P0 | — | Código e configuração inventariados, tentativa de inicialização e testes registrada, riscos e decisão inicial documentados, aceite das tarefas seguintes definido. | Concluída para o escopo de diagnóstico. Cobertura do portal segue pendente. |
 | DOM-02 | P0 | 01 | CLI aceita período válido, confirma seleção e percorre páginas. Persiste URL oficial, sem etapa de upload. Fixtures distinguem resultado, vazio e falha, com saída e fechamento de recursos verificados. | Implementada e validada localmente. Seletores e paginação do portal real aguardam validação. |
 | DOM-03 | P0 | 01 | Migrações preservam dados legados. Mesma edição permanece única sob reexecução e concorrência. PDF válido é promovido ao volume e erro de download é registrado e recuperável. | Implementada e validada localmente. Transferências do portal real aguardam validação. |
-| DOM-04 | P0 | 02, 03 | PDF inválido gera falha identificável. Páginas extraídas ficam rastreáveis, documentos sem texto ficam em `needs_ocr` e segmentos possuem IDs determinísticos. | Pendente. |
+| DOM-04 | P0 | 02, 03 | PDF inválido gera falha identificável. Páginas extraídas ficam rastreáveis, documentos sem texto ficam em `needs_ocr` e segmentos possuem IDs determinísticos. | Implementada e validada com PDFs sintéticos e PostgreSQL descartável. Validação em corpus oficial pendente. |
 | DOM-05 | P0 | 04 | Elasticsearch e cliente com versões registradas. Mapping com analisador testado e indexação/reindexação comprovadas, incluindo alias, falhas parciais e remoção de segmentos obsoletos. | Pendente. |
 | DOM-06 | P0 | 05 | Baseline explícito e BM25 recuperam e ranqueiam documentos rastreáveis, com página, fonte e exemplos reproduzíveis. | Pendente. |
 | DOM-07 | P0 | 06 | API versionada com schemas, filtros, paginação, limites e erros testados. Swagger atualizado e ausência de exclusão anônima verificada. | Pendente. A API legada lista e exclui registros. |
@@ -45,7 +45,7 @@ Os gates A (MVP técnico), B (portfólio) e C (maturidade) permanecem pendentes.
 
 ## Próximos passos
 
-Confirmar as condições de acesso antes de validar seleção, paginação e download com uma amostra do portal. Na DOM-04, extrair texto por página, distinguir falha de PDF sem texto e gerar segmentos determinísticos. As etapas de busca e avaliação seguem as dependências do backlog.
+Confirmar as condições de acesso antes de validar seleção, paginação, download e extração com uma amostra do portal. Na DOM-05, criar mapping e índice versionado no Elasticsearch e validar a indexação dos segmentos persistidos, inclusive substituição de segmentos obsoletos.
 
 ## Verificações da DOM-02
 
@@ -59,3 +59,10 @@ Confirmar as condições de acesso antes de validar seleção, paginação e dow
 - A suíte `python -B -m unittest discover -s tests -v` passou com 21 testes em Docker, com Firefox, respostas HTTP simuladas e PostgreSQL 15 em `tmpfs`, sem saída para o portal. Exercitou migração de legado, unicidade sob concorrência, persistência do histórico, PDFs inválidos, limites, reexecução, refresh condicional e bloqueio de origem externa. `python -m pip check` confirmou a consistência das dependências instaladas.
 - `python -B -m alembic upgrade head` aplicou a migração a um banco vazio. `python -B -m alembic check` confirmou a correspondência entre esquema e modelos.
 - O ensaio usou registros legados sintéticos. Nenhum banco persistente foi migrado, nenhum PDF real foi baixado e nenhum upload foi feito.
+
+## Verificações da DOM-04
+
+- `rtk proxy docker build -t dom04-diagnostic:local .` concluiu com a versão fixada do pypdf em Python 3.11.
+- `python -B -m unittest discover -s tests -v` passou com 29 testes, usando PDFs sintéticos, Firefox e PostgreSQL 15 em Docker sem acesso ao portal. A suíte verificou preservação de texto em português e da numeração das páginas, sobreposição das janelas, falhas de leitura e integridade, classificação para OCR, IDs de segmentos estáveis e invalidação ao mudar o PDF.
+- `python -B -m alembic upgrade head` aplicou as migrações em banco vazio e `python -B -m alembic check` confirmou a correspondência entre esquema e modelos. Um teste também aplicou a segunda migração a um banco na revisão da DOM-03 e processou o registro existente pela CLI.
+- O processamento foi validado apenas com amostras sintéticas. OCR e indexação permanecem fora da DOM-04.

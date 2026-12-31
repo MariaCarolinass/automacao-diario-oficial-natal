@@ -1,5 +1,7 @@
 import hashlib
 import os
+import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -9,6 +11,26 @@ from urllib.parse import urljoin
 import requests
 
 from .source import official_url
+
+
+MAX_PDF_BYTES = 50 * 1024 * 1024
+
+
+class InvalidStoredPDF(Exception):
+    pass
+
+
+@contextmanager
+def open_verified_pdf(download_dir, document_id, key, sha256, size):
+    if not sha256 or not re.fullmatch("[0-9a-f]{64}", sha256) or key != f"{document_id}-{sha256}.pdf":
+        raise InvalidStoredPDF("invalid_storage_key")
+    with (Path(download_dir) / key).open("rb") as file:
+        if os.fstat(file.fileno()).st_size != size:
+            raise InvalidStoredPDF("size_mismatch")
+        if hashlib.file_digest(file, "sha256").hexdigest() != sha256:
+            raise InvalidStoredPDF("checksum_mismatch")
+        file.seek(0)
+        yield file
 
 
 class DownloadError(RuntimeError):
@@ -29,7 +51,7 @@ class StoredPDF:
 
 
 class PDFHandler:
-    def __init__(self, session, download_dir, max_bytes=50 * 1024 * 1024, request_interval=1):
+    def __init__(self, session, download_dir, max_bytes=MAX_PDF_BYTES, request_interval=1):
         self.session = session
         self.download_dir = Path(download_dir)
         self.max_bytes = max_bytes
@@ -37,15 +59,10 @@ class PDFHandler:
         self.next_request_at = 0
 
     def matches(self, document_id, key, sha256, size):
-        if not sha256 or key != f"{document_id}-{sha256}.pdf":
-            return False
-        path = self.download_dir / key
         try:
-            with path.open("rb") as file:
-                if os.fstat(file.fileno()).st_size != size:
-                    return False
-                return hashlib.file_digest(file, "sha256").hexdigest() == sha256
-        except FileNotFoundError:
+            with open_verified_pdf(self.download_dir, document_id, key, sha256, size):
+                return True
+        except (FileNotFoundError, InvalidStoredPDF):
             return False
 
     def download(self, url, document_id, validators):

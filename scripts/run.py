@@ -6,9 +6,17 @@ from zoneinfo import ZoneInfo
 
 def parse_arguments(argv):
     parser = argparse.ArgumentParser(description="Registrar e baixar publicações do Diário Oficial de Natal.")
+    add_period_arguments(parser)
+    parser.add_argument("--refresh", action="store_true", help="Revalidar PDFs já armazenados.")
+    return parse_period(parser, argv)
+
+
+def add_period_arguments(parser):
     parser.add_argument("--month", type=int, choices=range(1, 13), metavar="MÊS")
     parser.add_argument("--year", type=int, metavar="ANO")
-    parser.add_argument("--refresh", action="store_true", help="Revalidar PDFs já armazenados.")
+
+
+def parse_period(parser, argv):
     args = parser.parse_args(argv)
     if (args.month is None) != (args.year is None):
         parser.error("--month e --year devem ser informados juntos")
