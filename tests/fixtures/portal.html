@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Portal de teste</title>
+<select name="mes"><option value="01">Janeiro</option><option value="07">Julho</option></select>
+<select name="ano"><option value="2024">2024</option><option value="2025">2025</option></select>
+<button class="btn btn-primary m-2" data-attach-loading>Pesquisar</button>
+<ul class="lista-documento">
+  <li><a href="https://natal.rn.gov.br/dom/anterior.pdf">Resultado anterior</a></li>
+</ul>
+<div id="example_paginate" hidden>
+  <button id="example_next">Próxima</button>
+</div>
+<script>
+const results = document.querySelector(".lista-documento");
+const pagination = document.querySelector("#example_paginate");
+const next = document.querySelector("#example_next");
+const month = document.querySelector("[name=mes]");
+const year = document.querySelector("[name=ano]");
+
+function firstPage() {
+  results.innerHTML = `
+    <li><a href="https://natal.rn.gov.br/dom/edicao.PDF?id=7#page=1">Primeira edição</a></li>
+    <li><a href="https://example.test/externo.pdf">Site externo</a></li>
+    <li><a href="https://natal.rn.gov.br/noticias?ref=.pdf">Link sem PDF</a></li>`;
+}
+
+document.querySelector("[data-attach-loading]").onclick = () => {
+  if (document.body.dataset.scenario === "stalled" || month.value !== "07" || year.value !== "2025") return;
+  if (document.body.dataset.scenario === "empty") {
+    results.innerHTML = '<li class="empty">Nenhum registro encontrado</li>';
+    return;
+  }
+  if (document.body.dataset.scenario === "wrong-period") month.value = "01";
+  firstPage();
+  pagination.hidden = false;
+};
+
+next.onclick = () => {
+  if (document.body.dataset.scenario === "loop") {
+    firstPage();
+    return;
+  }
+  results.innerHTML = `
+    <li><a href="https://natal.rn.gov.br/dom/edicao.PDF?id=7#page=2">Primeira edição</a></li>
+    <li><a href="https://www.natal.rn.gov.br/dom/edicao-2.pdf">Segunda edição</a></li>`;
+  next.setAttribute("aria-disabled", "true");
+};
+</script>
+</html>

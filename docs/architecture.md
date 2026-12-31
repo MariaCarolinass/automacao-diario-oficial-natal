@@ -1,6 +1,12 @@
 # Arquitetura do DOM Explorer
 
-## Estado atual
+## Estado após DOM-02
+
+`python -m scripts.run` → Selenium/Firefox → resultados paginados → URL oficial e metadados → PostgreSQL → FastAPI.
+
+A CLI aceita mês e ano, usa por padrão o mês anterior em Natal, confirma a seleção após mudança dos resultados e persiste um lote em uma transação. A coleta aceita links HTTPS de PDF dos dois endereços do portal e deduplica URLs dentro do lote. O período vem dos controles do portal. A etapa de upload foi removida e a CLI não baixa PDFs. O campo legado `uploaded_at` continua com o mesmo nome e marca a data de registro. O esquema, a API e o tratamento de registros legados continuam no backlog. Os seletores e o contrato de atualização/paginação foram testados contra HTML sintético, com validação no portal pendente.
+
+## Estado no diagnóstico DOM-01
 
 `python -m scripts.run` → Selenium/Firefox → portal municipal → PDFs em `./downloads` → hospedagem temporária → PostgreSQL → FastAPI.
 
@@ -51,7 +57,7 @@ Usar IDs determinísticos nos segmentos, registrar páginas e versões e promove
 
 ## Mudanças mínimas propostas
 
-### DOM-02 — Descoberta e URL oficial
+### DOM-02 — Descoberta e URL oficial (proposta inicial)
 
 1. Parametrizar `scripts/run.py` com `--year` e `--month` validados em conjunto e manter o mês anterior como padrão, pelo fuso de Natal. Adiar intervalos e modo incremental até a base de identidade e estados estar disponível.
 2. Reaproveitar `DomScraper` para validar atualização do período, distinguir vazio de falha, avançar páginas e retornar título, período e link oficial absoluto de origem validada. Usar Selenium para o adaptador atual e decidir sobre acesso direto somente com uma amostra autorizada ou evidência de acesso permitido.
